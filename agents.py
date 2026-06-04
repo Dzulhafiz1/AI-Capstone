@@ -1,22 +1,17 @@
 # ── Agent runner ───────────────────────────────────────────────────────────────
-# Handles building prompts and calling the OpenAI API for each agent.
-
 from openai import OpenAI
 import os
 from utils import parse_array
 
-
 def get_client():
-    """Initialise and return the OpenAI client using the API key from environment."""
     key = os.getenv("OPENAI_API_KEY")
     return OpenAI(api_key=key) if key else None
 
-
 MODEL = "gpt-4o-mini"
+MAX_RETRIES = 2
 
-
-def run_agent(client, key, system_prompt, user_prompt):
-    """Call one OpenAI agent with web search and return (key, results, error)."""
+def _run_once(client, key, system_prompt, user_prompt):
+    """Single attempt to call the OpenAI agent."""
     try:
         response = client.responses.create(
             model=MODEL,
@@ -29,13 +24,22 @@ def run_agent(client, key, system_prompt, user_prompt):
     except Exception as e:
         return key, [], str(e)
 
+def run_agent(client, key, system_prompt, user_prompt):
+    """Call one agent with auto-retry if results come back empty."""
+    last_err = None
+    for attempt in range(MAX_RETRIES + 1):
+        k, data, err = _run_once(client, key, system_prompt, user_prompt)
+        if data:  # got results — return immediately
+            return k, data, None
+        last_err = err
+    # All attempts exhausted — return empty with a clear error message
+    return key, [], last_err or "No results found after retries"
 
 def build_food_prompt(category, plan_date, budget, area):
-    """Build the user-facing prompt for the food agent."""
     area_str = ", ".join(area) if area and "Anywhere" not in area else "Anywhere in Singapore"
     area_rule = (
         f"LOCATION HARD RULE: EVERY suggestion must be physically located in {area_str}. "
-        f"Do NOT suggest anything outside {area_str}. If you cannot find 6 spots in {area_str}, return fewer — do not pad with spots from other areas."
+        f"Do NOT suggest anything outside {area_str}. Return as many as you can find in {area_str}, minimum 3."
         if area and "Anywhere" not in area
         else "Location: Anywhere in Singapore."
     )
@@ -45,11 +49,10 @@ def build_food_prompt(category, plan_date, budget, area):
 
 - MAXIMUM cost per person: ${budget}. Do not suggest anything above ${budget}. No exceptions.
 - Search for trending, newly opened, or spots with deals on this date.
+- Return between 4 and 6 results. Do NOT return an empty array — if you are unsure about some details, include the place anyway with what you know.
 Return a JSON array only."""
 
-
 def build_activity_prompt(activity_type, plan_date, budget, area):
-    """Build the user-facing prompt for the activity agent."""
     if activity_type == "Indoor":
         type_rule = "INDOOR ONLY — every suggestion must be inside a building. No parks, no gardens, no beaches."
     else:
@@ -57,7 +60,7 @@ def build_activity_prompt(activity_type, plan_date, budget, area):
     area_str = ", ".join(area) if area and "Anywhere" not in area else "Anywhere in Singapore"
     area_rule = (
         f"LOCATION HARD RULE: EVERY suggestion must be physically located in {area_str}. "
-        f"Do NOT suggest anything outside {area_str}. If you cannot find 6 spots in {area_str}, return fewer — do not pad with spots from other areas."
+        f"Do NOT suggest anything outside {area_str}. Return as many as you can find in {area_str}, minimum 3."
         if area and "Anywhere" not in area
         else "Location: Anywhere in Singapore."
     )
@@ -68,9 +71,17 @@ def build_activity_prompt(activity_type, plan_date, budget, area):
 
 - MAXIMUM cost per person: ${budget}. Do not suggest anything above ${budget}. No exceptions.
 - Search for current promotions or deals valid on this date.
+- Return between 4 and 6 results. Do NOT return an empty array — if you are unsure about some details, include the place anyway with what you know.
 Return a JSON array only."""
 
-
 def build_events_prompt(plan_date):
-    """Build the user-facing prompt for the events agent."""
-    return f"Search for events happening in Singapore on {plan_date.strftime('%A, %d %B %Y')}. Return a JSON array only. If nothing found return []."
+    return f"""Search for events happening in Singapore on or around {plan_date.strftime('%A, %d %B %Y')}.
+
+Search using multiple queries like:
+- "Singapore events {plan_date.strftime('%B %Y')}"
+- "Singapore things to do this weekend"
+- "Singapore festivals exhibitions markets {plan_date.strftime('%B %Y')}"
+
+Include any event that covers this date — multi-day festivals, recurring weekly markets, ongoing exhibitions, concerts, food fairs, pop-ups.
+Return between 4 and 6 results. Do NOT return an empty array — always find something happening in Singapore.
+Return a JSON array only."""
