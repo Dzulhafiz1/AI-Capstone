@@ -157,23 +157,32 @@ if st.button("Find places", type="primary", use_container_width=True):
             build_events_prompt(plan_date)
         )
 
-        results, errors = {}, {}
+        # Collect ALL results before writing to session state — avoids partial renders
+        collected_results = {}
+        collected_errors  = {}
+
         with st.spinner("Searching..."):
             with ThreadPoolExecutor(max_workers=len(agents)) as executor:
                 futures = {
                     executor.submit(run_agent, client, k, sp, up): k
                     for k, (sp, up) in agents.items()
                 }
-                for future in as_completed(futures):
-                    k, data, err = future.result()
-                    results[k] = data
-                    if err:
-                        errors[k] = err
+                # executor.__exit__ blocks here until every thread finishes,
+                # so collected_results is guaranteed complete before we continue
+            # loop is inside the with block so all futures are done
+            for future in as_completed(futures):
+                k, data, err = future.result()
+                collected_results[k] = data
+                if err:
+                    collected_errors[k] = err
 
-        if errors:
-            for k, e in errors.items():
+        if collected_errors:
+            for k, e in collected_errors.items():
                 st.warning(f"{k}: {e}")
-        st.session_state.results = results
+
+        # Write once, fully populated — single rerun, no partial state
+        st.session_state.results = collected_results
+        st.rerun()
 
 # ── Results ────────────────────────────────────────────────────────────────────
 if st.session_state.results:
@@ -183,7 +192,7 @@ if st.session_state.results:
 
     food = r.get("food", [])
     if food:
-        st.markdown(f"### {st.session_state.food_cat}")
+        st.markdown("### Food")
         for item in food:
             render_card(item)
         st.markdown("<div style='margin-bottom:1.5rem'></div>", unsafe_allow_html=True)
