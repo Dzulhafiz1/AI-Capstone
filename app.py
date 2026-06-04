@@ -12,7 +12,8 @@ load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 st.set_page_config(page_title="SG Day Planner", layout="centered")
 
-FOOD_CATS    = ["Asian", "Western", "Japanese", "Korean", "Indian", "Desserts"]
+# ── Constants ──────────────────────────────────────────────────────────────────
+FOOD_CATS    = ["Malay", "Chinese", "Western", "Japanese", "Korean", "Indian", "Desserts"]
 ACT_CATS     = ["Indoor", "Outdoor"]
 AREA_OPTIONS = ["Anywhere", "Central", "East", "West", "North", "North-East"]
 TIME_COLOURS = {"Morning": "#fff3cd", "Afternoon": "#d1ecf1", "Evening": "#e2d9f3",
@@ -69,6 +70,7 @@ def render_card(item, show_date=False):
             if item.get("maps_query"):
                 st.link_button("Maps", maps_url(item["maps_query"]), use_container_width=True)
 
+# ── CSS ────────────────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
     .main > div { padding-top: 1.5rem; }
@@ -79,16 +81,19 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# ── Session state ──────────────────────────────────────────────────────────────
 for key, val in [("results", {}), ("food_cat", None), ("act_cat", None)]:
     if key not in st.session_state:
         st.session_state[key] = val
 
+# ── Header ─────────────────────────────────────────────────────────────────────
 st.markdown("## SG Day Planner")
 st.caption("Pick what you're in the mood for — get live recommendations.")
 if not client:
     st.warning("No API key found. Add OPENAI_API_KEY to your .env file.")
 st.divider()
 
+# ── Food chips ─────────────────────────────────────────────────────────────────
 st.markdown("### What are you craving?")
 st.caption("Pick one — or skip if you're not looking for food.")
 
@@ -104,6 +109,7 @@ for i, cat in enumerate(FOOD_CATS):
 
 st.markdown("<div style='margin:1rem 0 0.25rem'></div>", unsafe_allow_html=True)
 
+# ── Activity chips ─────────────────────────────────────────────────────────────
 st.markdown("### What kind of activity?")
 st.caption("Pick one — or skip if you just want food.")
 
@@ -120,6 +126,7 @@ for i, cat in enumerate(ACT_CATS):
 st.markdown("<div style='margin-bottom:0.5rem'></div>", unsafe_allow_html=True)
 st.divider()
 
+# ── Filters ────────────────────────────────────────────────────────────────────
 col1, col2 = st.columns(2)
 with col1:
     plan_date = st.date_input("Date", value=date.today())
@@ -129,6 +136,7 @@ with col2:
 
 st.divider()
 
+# ── Search ─────────────────────────────────────────────────────────────────────
 if st.button("Find places", type="primary", use_container_width=True):
     if not st.session_state.food_cat and not st.session_state.act_cat:
         st.warning("Pick at least a food type or activity first.")
@@ -167,6 +175,7 @@ if st.button("Find places", type="primary", use_container_width=True):
                 st.warning(f"{k}: {e}")
         st.session_state.results = results
 
+# ── Results ────────────────────────────────────────────────────────────────────
 if st.session_state.results:
     r = st.session_state.results
     st.divider()
